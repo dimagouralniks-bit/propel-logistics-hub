@@ -150,15 +150,15 @@ function Inventory({ state, update, notify }) {
     <div className="card table-card">
       <table className="inv"><thead><tr><th>SKU / item</th><th>Client</th><th>Locations (warehouse · bin · qty)</th><th>On hand</th><th>Reorder</th><th>Value</th><th></th></tr></thead>
         <tbody>{rows.map((i) => { const t = totalQty(i); return <tr key={i.sku}>
-          <td data-l="Item"><b>{i.sku}</b><div className="muted sm">{i.name}</div></td>
-          <td data-l="Client" className="sm">{clientName(i.client)}</td>
-          <td data-l="Locations">{i.stock.map((s, k) => <span key={k} className="loc">{s.wh} · {s.bin || '—'} · <b>{s.qty}</b></span>)}</td>
-          <td data-l="On hand" className={t <= i.reorder ? 'warn-txt' : ''}><b>{t}</b> {i.uom}{t <= i.reorder && <span className="badge b-low">Low</span>}</td>
-          <td data-l="Reorder">{i.reorder}</td>
-          <td data-l="Value">{fmtMoney(t * i.unitValue)}</td>
+          <td data-l="Item"><div className="item-cell"><b className="wrap-any">{i.sku}</b>{i.name ? <div className="muted sm clamp2 wrap-any" dir="auto" title={i.name}>{i.name}</div> : <div className="muted sm"><i>(no name)</i></div>}</div></td>
+          <td data-l="Client" className="sm wrap-any" title={clientName(i.client)}>{clientName(i.client)}</td>
+          <td data-l="Locations"><div className="locs">{i.stock.map((s, k) => <span key={k} className="loc wrap-any">{s.wh} · {s.bin || '—'} · <b>{s.qty.toLocaleString('en-AU')}</b></span>)}</div></td>
+          <td data-l="On hand" className={t <= i.reorder ? 'warn-txt' : ''}><span className="num"><b>{t.toLocaleString('en-AU')}</b> {t === 1 ? i.uom : i.uom + 's'}{t <= i.reorder && <span className="badge b-low">Low</span>}</span></td>
+          <td data-l="Reorder" className="num">{i.reorder.toLocaleString('en-AU')}</td>
+          <td data-l="Value" className="num">{fmtMoney(t * i.unitValue)}</td>
           <td className="row-act"><button className="btn" onClick={() => setAdjust({ sku: i.sku, idx: 0, delta: 0, reason: 'Stocktake count' })}><Scale size={15} /> Adjust</button><button className="btn" onClick={() => setEdit({ ...JSON.parse(JSON.stringify(i)) })}><Pencil size={15} /> Edit</button></td>
         </tr>; })}</tbody></table>
-      {rows.length === 0 && <p className="muted pad">No items match these filters.</p>}
+      {rows.length === 0 && (state.items.length === 0 ? <p className="muted pad">No items yet. Use “Add item” to create your first one.</p> : <p className="muted pad">No items match these filters.</p>)}
     </div>
     {edit && <ItemForm item={edit} onClose={() => setEdit(null)} onSave={(it) => {
       if (!it.sku.trim() || !it.name.trim()) return alert('SKU and name are required.');
