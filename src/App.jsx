@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { LayoutDashboard, Boxes, PackageOpen, Truck, ClipboardList, Users, SlidersHorizontal, Search, Plus, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, X, Menu, RotateCcw, Pencil, Scale } from 'lucide-react';
+import { LayoutDashboard, Boxes, PackageOpen, Truck, ClipboardList, Users, Settings as SettingsIcon, Lightbulb, UserCog, Store, MessageSquare, Search, Plus, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, X, Menu, RotateCcw, Pencil, Scale } from 'lucide-react';
 import { WAREHOUSES, CARRIERS, CLIENTS } from './data';
-import { useStore, now, isToday, totalQty, fmtMoney, fmtTime } from './store';
+import { useStore, now, isToday, totalQty, fmtMoney, fmtTime, isLow } from './store';
+import { Head, Modal, Steps, Badge, ORDER_STEPS, ORDER_LABEL, ASN_STEPS, ASN_LABEL } from './ui';
+import { INTEGRATIONS } from './data2';
+import { onShipped, onPutaway } from './hooks';
+import Settings from './Settings';
+import Suggestions from './Suggestions';
+import Portal, { allUnreadStaff, openRequestsOf, progressOf } from './Portal';
+import ClientHub from './ClientHub';
 
 const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -11,19 +18,19 @@ const NAV = [
   { id: 'dispatch', label: 'Dispatch', icon: Truck, module: 'dispatch' },
   { id: 'orders', label: 'Orders', icon: ClipboardList },
   { id: 'clients', label: 'Clients', icon: Users, module: 'clients' },
-  { id: 'customise', label: 'Customise', icon: SlidersHorizontal },
+  { id: 'client-hub', label: 'Client hub', icon: UserCog, module: 'portal' },
+  { id: 'portal', label: 'Client portal', icon: Store, module: 'portal' },
+  { id: 'suggestions', label: 'Suggestions', icon: Lightbulb },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
-const ORDER_STEPS = ['new', 'picked', 'packed', 'shipped', 'delivered'];
-const ORDER_LABEL = { new: 'Awaiting pick', picked: 'Picked', packed: 'Packed', shipped: 'Shipped', delivered: 'Delivered' };
+const TABBAR = ['dashboard', 'inventory', 'dispatch', 'portal', 'settings'];
 const ORDER_NEXT = { new: 'Mark picked', picked: 'Mark packed', packed: 'Ship it', shipped: 'Mark delivered' };
-const ASN_STEPS = ['expected', 'arrived', 'checked', 'putaway'];
-const ASN_LABEL = { expected: 'Expected', arrived: 'Arrived', checked: 'Checked', putaway: 'Put away' };
 const ASN_NEXT = { expected: 'Mark arrived', arrived: 'Check quantities', checked: 'Put away to bins' };
 const clientName = (id) => CLIENTS.find((c) => c.id === id)?.name || 'Company stock';
 const whName = (id) => WAREHOUSES.find((w) => w.id === id)?.name || id;
 
 function useHash() {
-  const get = () => (window.location.hash.replace('#/', '').split('?')[0] || 'dashboard');
+  const get = () => { const p = window.location.hash.replace('#/', '').split('?')[0] || 'dashboard'; return p === 'customise' ? 'settings' : p; };
   const [page, setPage] = useState(get);
   useEffect(() => { const f = () => setPage(get()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
   return page;
@@ -38,13 +45,14 @@ export default function App() {
   const mods = Object.fromEntries(state.modules.map((m) => [m.id, m.on]));
   const nav = NAV.filter((n) => !n.module || mods[n.module]);
   const current = nav.find((n) => n.id === page) ? page : 'dashboard';
+  const unreadStaff = allUnreadStaff(state);
   const props = { state, update, notify, mods };
   useEffect(() => { setMenu(false); window.scrollTo(0, 0); }, [page]);
   return (
     <div className="shell">
       <aside className={`sidebar ${menu ? 'open' : ''}`}>
         <div className="brand"><span className="mark">P</span><span>Propel<small>Logistics Hub</small></span></div>
-        <nav>{nav.map((n) => <a key={n.id} href={`#/${n.id}`} className={current === n.id ? 'active' : ''}><n.icon size={18} />{n.label}</a>)}</nav>
+        <nav>{nav.map((n) => <a key={n.id} href={`#/${n.id}`} className={current === n.id ? 'active' : ''}><n.icon size={18} />{n.label}{n.id === 'client-hub' && unreadStaff > 0 && <span className="unread nav-unread" aria-label={`${unreadStaff} unread messages`}>{unreadStaff}</span>}</a>)}</nav>
         <div className="side-foot">
           <div className="demo-pill">DEMO DATA ONLY</div>
           <button className="ghost-light" onClick={() => { if (confirm('Reset all demo data to the starting example?')) { reset(); notify('Demo data reset'); } }}><RotateCcw size={14} /> Reset demo data</button>
@@ -64,40 +72,30 @@ export default function App() {
           {current === 'dispatch' && <Dispatch {...props} />}
           {current === 'orders' && <Orders {...props} />}
           {current === 'clients' && <Clients {...props} />}
-          {current === 'customise' && <Customise {...props} />}
+          {current === 'client-hub' && <ClientHub {...props} />}
+          {current === 'portal' && <Portal {...props} />}
+          {current === 'suggestions' && <Suggestions {...props} />}
+          {current === 'settings' && <Settings {...props} />}
         </div>
-        <footer className="foot">Propel Logistics Hub · MVP concept adapted from Warevolve · all names, SKUs and records are fictional demo data · saved in this browser only</footer>
+        <footer className="foot">Propel Logistics Hub · MVP concept adapted from Warevolve · all names, SKUs and records are fictional demo data · saved in this browser only · connections to Xero, couriers and sales channels are simulated in this preview</footer>
       </main>
-      <nav className="tabbar">{nav.slice(0, 5).map((n) => <a key={n.id} href={`#/${n.id}`} className={current === n.id ? 'active' : ''}><n.icon size={20} /><span>{n.label}</span></a>)}</nav>
+      <nav className="tabbar">{TABBAR.map((id) => nav.find((n) => n.id === id)).filter(Boolean).map((n) => <a key={n.id} href={`#/${n.id}`} className={current === n.id ? 'active' : ''}><n.icon size={20} /><span>{n.label}</span></a>)}</nav>
       {toast && <div className="toast" role="status"><Check size={16} /> {toast}</div>}
     </div>
   );
-}
-
-function Head({ kicker, title, sub, children }) {
-  return <div className="head"><div><div className="kicker">{kicker}</div><h1>{title}</h1>{sub && <p className="muted">{sub}</p>}</div><div className="head-actions">{children}</div></div>;
-}
-function Modal({ title, onClose, children }) {
-  useEffect(() => { const f = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [onClose]);
-  return <div className="modal-bg" onClick={onClose}><div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}><div className="modal-head"><h2>{title}</h2><button className="icon-btn" aria-label="Close" onClick={onClose}><X size={18} /></button></div>{children}</div></div>;
-}
-const Badge = ({ s }) => <span className={`badge b-${s}`}>{ORDER_LABEL[s] || ASN_LABEL[s] || s}</span>;
-function Steps({ steps, labels, current }) {
-  const idx = steps.indexOf(current);
-  return <div className="steps">{steps.map((s, i) => <div key={s} className={`step ${i <= idx ? 'done' : ''} ${i === idx ? 'cur' : ''}`}><span className="dot">{i < idx || (i === idx && i === steps.length - 1) ? <Check size={12} /> : i + 1}</span><span>{labels[s]}</span></div>)}</div>;
 }
 
 /* ---------------- Dashboard ---------------- */
 function Dashboard({ state, mods }) {
   const value = state.items.reduce((a, i) => a + totalQty(i) * i.unitValue, 0);
   const units = state.items.reduce((a, i) => a + totalQty(i), 0);
-  const low = state.items.filter((i) => totalQty(i) <= i.reorder);
+  const low = state.items.filter(isLow);
   const inToday = state.movements.filter((m) => m.type === 'in' && isToday(m.at)).reduce((a, m) => a + m.qty, 0);
   const outToday = state.movements.filter((m) => m.type === 'out' && isToday(m.at)).reduce((a, m) => a + m.qty, 0);
   const awaiting = state.orders.filter((o) => ['new', 'picked', 'packed'].includes(o.status));
   const expected = state.inbound.filter((a) => a.status !== 'putaway');
   const byWh = WAREHOUSES.map((w) => ({ name: w.short, units: state.items.reduce((a, i) => a + i.stock.filter((s) => s.wh === w.id).reduce((x, s) => x + s.qty, 0), 0) }));
-  const byClient = CLIENTS.map((c) => ({ name: c.name.replace(' (demo)', ''), value: state.items.filter((i) => i.client === c.id).reduce((a, i) => a + totalQty(i) * i.unitValue, 0), colour: c.colour }));
+  const byClient = CLIENTS.map((c) => ({ name: c.name.replace(' (demo)', ''), value: state.items.filter((i) => i.client === c.id).reduce((a, i) => a + totalQty(i) * i.unitValue, 0), colour: c.colour })).filter((c) => c.value > 0);
   const pipeline = ORDER_STEPS.slice(0, 4).map((s) => ({ name: ORDER_LABEL[s], orders: state.orders.filter((o) => o.status === s).length }));
   return <>
     <Head kicker="PROPEL OPERATIONS" title="Today at a glance" sub="Stock, inbound and outbound across all demo warehouses." >
@@ -116,11 +114,19 @@ function Dashboard({ state, mods }) {
       <div className="card"><h3>Units by warehouse</h3><div className="chart"><ResponsiveContainer><BarChart data={byWh}><XAxis dataKey="name" fontSize={11} /><YAxis fontSize={11} width={36} /><Tooltip /><Bar isAnimationActive={false} dataKey="units" fill="#2a7161" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></div>
       <div className="card"><h3>Stock value by client</h3><div className="chart"><ResponsiveContainer><PieChart><Pie isAnimationActive={false} data={byClient} dataKey="value" nameKey="name" innerRadius={45} outerRadius={75} paddingAngle={2}>{byClient.map((c) => <Cell key={c.name} fill={c.colour} />)}</Pie><Tooltip formatter={(v) => fmtMoney(v)} /></PieChart></ResponsiveContainer></div><div className="legend">{byClient.map((c) => <span key={c.name}><i style={{ background: c.colour }} />{c.name}</span>)}</div></div>
     </div>
+    {mods.portal && <ClientsStrip state={state} />}
     <div className="grid2">
       {mods.alerts && <div className="card"><h3><AlertTriangle size={16} className="warn-ic" /> Low stock</h3>{low.length === 0 ? <p className="muted">All SKUs above reorder point.</p> : <table><thead><tr><th>SKU</th><th>On hand</th><th>Reorder at</th></tr></thead><tbody>{low.map((i) => <tr key={i.sku}><td><b>{i.sku}</b><div className="muted sm">{i.name}</div></td><td className="warn-txt">{totalQty(i)}</td><td>{i.reorder}</td></tr>)}</tbody></table>}</div>}
       <div className="card"><h3>Recent stock movements</h3><ul className="feed">{[...state.movements].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6).map((m, k) => <li key={k}><span className={`mv ${m.type}`}>{m.type === 'in' ? '+' : '−'}{m.qty}</span><div><b>{m.sku}</b> · {m.ref}<div className="muted sm">{whName(m.wh)} · {fmtTime(m.at)}</div></div></li>)}</ul></div>
     </div>
   </>;
+}
+function ClientsStrip({ state }) {
+  const un = allUnreadStaff(state);
+  const reqs = CLIENTS.reduce((a, c) => a + openRequestsOf(state, c.id).length, 0);
+  const onb = CLIENTS.filter((c) => !state.portal.clients[c.id].onboarding.finished);
+  return <div className="card strip"><h3><MessageSquare size={16} /> Client portal</h3>
+    <div className="strip-row"><a href="#/client-hub" className="strip-item"><b className={un ? 'warn-txt' : ''}>{un}</b><span>unread client messages</span></a><a href="#/client-hub" className="strip-item"><b>{reqs}</b><span>open requests</span></a><a href="#/client-hub" className="strip-item"><b>{onb.length}</b><span>clients onboarding{onb.length ? `: ${onb.map((c) => `${c.name.replace(' (demo)', '')} ${progressOf(state, c.id)}/6`).join(', ')}` : ''}</span></a><a href="#/portal" className="btn">Preview the portal</a></div></div>;
 }
 function Kpi({ label, value, note, tone, href, icon: Icon }) {
   const body = <><div className="kpi-label">{Icon && <Icon size={14} />} {label}</div><div className="kpi-val">{value}</div><div className="muted sm">{note}</div></>;
@@ -136,7 +142,7 @@ function Inventory({ state, update, notify }) {
   const [edit, setEdit] = useState(null);
   const [adjust, setAdjust] = useState(null);
   const rows = state.items.filter((i) => (q === '' || (i.sku + i.name).toLowerCase().includes(q.toLowerCase()) || i.stock.some((s) => s.bin.toLowerCase().includes(q.toLowerCase())))
-    && (wh === 'all' || i.stock.some((s) => s.wh === wh)) && (cl === 'all' || i.client === cl) && (!lowOnly || totalQty(i) <= i.reorder));
+    && (wh === 'all' || i.stock.some((s) => s.wh === wh)) && (cl === 'all' || i.client === cl) && (!lowOnly || isLow(i)));
   return <>
     <Head kicker="STOCK" title="Inventory" sub="Every SKU, where it sits, and when to reorder.">
       <button className="btn primary big" onClick={() => setEdit({ isNew: true, sku: '', name: '', client: 'C1', unitValue: 0, reorder: 10, uom: 'unit', stock: [{ wh: 'WH-A', bin: '', qty: 0 }] })}><Plus size={18} /> Add item</button>
@@ -153,7 +159,7 @@ function Inventory({ state, update, notify }) {
           <td data-l="Item"><div className="item-cell"><b className="wrap-any">{i.sku}</b>{i.name ? <div className="muted sm clamp2 wrap-any" dir="auto" title={i.name}>{i.name}</div> : <div className="muted sm"><i>(no name)</i></div>}</div></td>
           <td data-l="Client" className="sm wrap-any" title={clientName(i.client)}>{clientName(i.client)}</td>
           <td data-l="Locations"><div className="locs">{i.stock.map((s, k) => <span key={k} className="loc wrap-any">{s.wh} · {s.bin || '—'} · <b>{s.qty.toLocaleString('en-AU')}</b></span>)}</div></td>
-          <td data-l="On hand" className={t <= i.reorder ? 'warn-txt' : ''}><span className="num"><b>{t.toLocaleString('en-AU')}</b> {t === 1 ? i.uom : i.uom + 's'}{t <= i.reorder && <span className="badge b-low">Low</span>}</span></td>
+          <td data-l="On hand" className={isLow(i) ? 'warn-txt' : ''}><span className="num"><b>{t.toLocaleString('en-AU')}</b> {t === 1 ? i.uom : i.uom + 's'}{isLow(i) && <span className="badge b-low">Low</span>}</span></td>
           <td data-l="Reorder" className="num">{i.reorder.toLocaleString('en-AU')}</td>
           <td data-l="Value" className="num">{fmtMoney(t * i.unitValue)}</td>
           <td className="row-act"><button className="btn" onClick={() => setAdjust({ sku: i.sku, idx: 0, delta: 0, reason: 'Stocktake count' })}><Scale size={15} /> Adjust</button><button className="btn" onClick={() => setEdit({ ...JSON.parse(JSON.stringify(i)) })}><Pencil size={15} /> Edit</button></td>
@@ -199,6 +205,7 @@ function Receiving({ state, update, notify }) {
   const advance = (a) => {
     const nxt = ASN_STEPS[ASN_STEPS.indexOf(a.status) + 1];
     update((s) => { const x = s.inbound.find((y) => y.id === a.id); x.status = nxt; x.timeline.push({ status: nxt, at: now() });
+      if (nxt === 'putaway') onPutaway(s, x);
       if (nxt === 'putaway') x.lines.forEach((l) => { let item = s.items.find((i) => i.sku === l.sku); if (!item) return; let loc = item.stock.find((st) => st.wh === x.wh && st.bin === l.bin) || item.stock.find((st) => st.wh === x.wh); if (!loc) { loc = { wh: x.wh, bin: l.bin || 'RECV', qty: 0 }; item.stock.push(loc); } loc.qty += l.qty; s.movements.push({ at: now(), type: 'in', sku: l.sku, qty: l.qty, wh: x.wh, ref: x.id }); }); });
     notify(`${a.id}: ${ASN_LABEL[nxt]}${nxt === 'putaway' ? ' — stock updated' : ''}`);
   };
@@ -234,14 +241,16 @@ function advanceOrder(update, notify, o, extra = {}) {
   let short = null;
   update((s) => { const x = s.orders.find((y) => y.id === o.id); Object.assign(x, extra);
     if (nxt === 'picked') { x.lines.forEach((l) => { const it = s.items.find((i) => i.sku === l.sku); if (!it) return; let need = l.qty; const locs = [...it.stock.filter((st) => st.wh === x.wh), ...it.stock.filter((st) => st.wh !== x.wh)]; for (const loc of locs) { const take = Math.min(loc.qty, need); loc.qty -= take; need -= take; if (!need) break; } if (need) short = `${l.sku} short by ${need}`; s.movements.push({ at: now(), type: 'out', sku: l.sku, qty: l.qty - need, wh: x.wh, ref: x.id }); }); }
-    if (nxt === 'shipped' && !x.tracking) x.tracking = `${x.carrier.split(' ').map((w) => w[0]).join('').toUpperCase()}-${Math.floor(100000 + Math.random() * 899999)}`;
-    x.status = nxt; x.timeline.push({ status: nxt, at: now() }); });
+    if (nxt === 'shipped' && !x.tracking) { const ic = INTEGRATIONS.find((i) => i.carrier === x.carrier); x.tracking = `${ic ? ic.prefix : x.carrier.split(' ').map((w) => w[0]).join('').toUpperCase()}-${Math.floor(100000 + Math.random() * 899999)}`; }
+    x.status = nxt; x.timeline.push({ status: nxt, at: now() });
+    if (nxt === 'shipped') onShipped(s, x); });
   notify(short ? `${o.id} picked — warning: ${short}` : `${o.id}: ${ORDER_LABEL[nxt]}`);
 }
 function Dispatch({ state, update, notify }) {
   const [ship, setShip] = useState(null);
   const queue = state.orders.filter((o) => ['new', 'picked', 'packed'].includes(o.status));
   const cols = ['new', 'picked', 'packed'];
+  const couriers = INTEGRATIONS.filter((i) => i.group === 'shipping' && state.integrations[i.id]?.on);
   return <>
     <Head kicker="OUTBOUND" title="Dispatch" sub="Pick → pack → ship. One big button per step; stock leaves the shelf when picked." >
       <a className="btn big" href="#/orders"><Plus size={18} /> New order</a>
@@ -255,10 +264,10 @@ function Dispatch({ state, update, notify }) {
       </div>)}
     </div>)}</div>
     {ship && <Modal title={`Ship ${ship.id}`} onClose={() => setShip(null)}><div className="form">
-      <label>Carrier<select value={ship.carrier} onChange={(e) => setShip({ ...ship, carrier: e.target.value })}>{CARRIERS.map((c) => <option key={c}>{c}</option>)}</select></label>
+      <label>Carrier<select value={ship.carrier} onChange={(e) => setShip({ ...ship, carrier: e.target.value })}>{[...CARRIERS, ...couriers.map((c) => c.carrier)].map((c) => <option key={c}>{c}</option>)}</select></label>
       <label>Tracking / consignment ref<input placeholder="Leave blank to auto-generate a demo ref" value={ship.tracking} onChange={(e) => setShip({ ...ship, tracking: e.target.value })} /></label>
-      <p className="muted sm">Live carrier booking and label printing are a “coming soon” module (see Customise).</p>
-      <button className="btn primary big full" onClick={() => { advanceOrder(update, notify, ship, { carrier: ship.carrier, tracking: ship.tracking }); setShip(null); }}><Truck size={18} /> Confirm shipped</button>
+      <p className="muted sm">{couriers.length ? `${couriers.map((c) => c.name).join(', ')} connected: choose it to book an example label (no real booking is made).` : 'Connect a courier or shipping manager in Settings → Integrations to book labels here. Live label printing is coming soon.'}</p>
+      <button className="btn primary big full" onClick={() => { advanceOrder(update, notify, ship, { carrier: ship.carrier, tracking: ship.tracking }); setShip(null); }}><Truck size={18} /> {couriers.some((c) => c.carrier === ship.carrier) ? 'Book label & ship' : 'Confirm shipped'}</button>
     </div></Modal>}
   </>;
 }
@@ -307,27 +316,10 @@ function Clients({ state }) {
     <Head kicker="3PL" title="Clients" sub="Stock held for each client, with open orders and inbound deliveries." />
     <div className="cards">{CLIENTS.map((c) => { const items = state.items.filter((i) => i.client === c.id); const units = items.reduce((a, i) => a + totalQty(i), 0); const val = items.reduce((a, i) => a + totalQty(i) * i.unitValue, 0);
       return <div className="card client" key={c.id} style={{ borderTop: `4px solid ${c.colour}` }}>
-        <h3>{c.name}</h3><div className="muted sm">{c.contact} · Billing: {c.billing}</div>
+        <h3>{c.name}{c.onboarding && !state.portal.clients[c.id].onboarding.finished && <span className="badge b-expected">Onboarding</span>}</h3><div className="muted sm">{c.contact} · Billing: {c.billing}</div>
         <div className="mini-kpis"><div><b>{items.length}</b><span>SKUs</span></div><div><b>{units.toLocaleString()}</b><span>units held</span></div><div><b>{fmtMoney(val)}</b><span>stock value</span></div><div><b>{state.orders.filter((o) => o.client === c.id && o.status !== 'delivered').length}</b><span>open orders</span></div><div><b>{state.inbound.filter((a) => a.client === c.id && a.status !== 'putaway').length}</b><span>inbound</span></div></div>
-        <table><tbody>{items.map((i) => <tr key={i.sku}><td><b>{i.sku}</b> <span className="muted sm">{i.name}</span></td><td className={`right ${totalQty(i) <= i.reorder ? 'warn-txt' : ''}`}>{totalQty(i)}</td></tr>)}</tbody></table>
+        <table><tbody>{items.map((i) => <tr key={i.sku}><td><b>{i.sku}</b> <span className="muted sm">{i.name}</span></td><td className={`right ${isLow(i) ? 'warn-txt' : ''}`}>{totalQty(i)}</td></tr>)}</tbody></table>
       </div>; })}</div>
   </>;
 }
 
-/* ---------------- Customise ---------------- */
-function Customise({ state, update, notify }) {
-  const built = state.modules.filter((m) => m.built), soon = state.modules.filter((m) => !m.built);
-  const toggle = (m) => { update((s) => { const x = s.modules.find((y) => y.id === m.id); x.on = !x.on; }); notify(m.built ? `${m.name} ${m.on ? 'hidden' : 'switched on'}` : `${m.name} ${m.on ? 'removed from' : 'added to'} wishlist`); };
-  return <>
-    <Head kicker="TAILOR IT" title="Customise your hub" sub="Switch modules on or off to fit how your operation runs. Built modules work now; others are on the roadmap." />
-    <div className="sub">Working in this MVP</div>
-    <div className="mods">{built.map((m) => <ModCard key={m.id} m={m} onToggle={() => toggle(m)} />)}</div>
-    <div className="sub">Coming soon — tick what you'd want first</div>
-    <div className="mods">{soon.map((m) => <ModCard key={m.id} m={m} onToggle={() => toggle(m)} />)}</div>
-    <div className="card note"><b>About this preview.</b> Propel Logistics Hub is an MVP concept adapted from the Warevolve warehouse app. Everything shown is fictional example data stored only in this browser — use “Reset demo data” in the menu to start again. Your choices on this page help shape what gets built next.</div>
-  </>;
-}
-function ModCard({ m, onToggle }) {
-  return <div className={`card mod ${m.on ? 'on' : ''}`}><div><div className="mod-name">{m.name} {!m.built && <span className="badge b-soon">Coming soon</span>}</div><div className="muted sm">{m.desc}</div></div>
-    <button role="switch" aria-checked={m.on} aria-label={m.name} className={`switch ${m.on ? 'on' : ''}`} onClick={onToggle}><span /></button></div>;
-}

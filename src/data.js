@@ -1,6 +1,6 @@
 // ALL DATA IN THIS FILE IS FICTIONAL DEMO DATA for the Propel Logistics Hub MVP.
 // No real customers, SKUs, suppliers or records are used.
-const d = (offsetDays, h = 9, m = 0) => {
+export const d = (offsetDays, h = 9, m = 0) => {
   const t = new Date(); t.setDate(t.getDate() + offsetDays); t.setHours(h, m, 0, 0); return t.toISOString();
 };
 export const WAREHOUSES = [
@@ -14,6 +14,8 @@ export const CLIENTS = [
   { id: 'C2', name: 'Brightleaf Skincare (demo)', contact: 'demo@brightleaf.example', billing: 'Per unit picked', colour: '#2a7161' },
   { id: 'C3', name: 'Koala Kitchenware (demo)', contact: 'demo@koala-kitchen.example', billing: 'Per order + storage', colour: '#5d50be' },
   { id: 'C4', name: 'Northwind Parts (demo)', contact: 'demo@northwind.example', billing: 'Per pallet / week', colour: '#b8860b' },
+  { id: 'C5', name: 'Outback Pet Supply (demo)', contact: 'demo@outback-pet.example', billing: 'Per order + storage', colour: '#0e7c74', onboarding: true },
+  { id: 'C6', name: 'Bondi Bloom Candles (demo)', contact: 'demo@bondi-bloom.example', billing: 'Per unit picked', colour: '#c0508a', onboarding: true },
 ];
 const it = (sku, name, client, unitValue, reorder, stock, uom = 'unit') => ({ sku, name, client, unitValue, reorder, uom, stock });
 export const ITEMS = [
@@ -56,11 +58,12 @@ export const MODULES = [
   { id: 'dispatch', name: 'Pick, pack & dispatch', desc: 'One-tap order steps with carrier and tracking reference.', built: true, on: true },
   { id: 'clients', name: '3PL client view', desc: 'Stock held and activity per client account.', built: true, on: true },
   { id: 'alerts', name: 'Low-stock alerts', desc: 'Flag SKUs at or below their reorder point.', built: true, on: true },
+  { id: 'portal', name: 'Client portal', desc: 'Each client signs in to see their stock, orders and invoices, message you, and get set up.', built: true, on: true },
   { id: 'barcode', name: 'Barcode / QR scanning', desc: 'Scan SKUs and bins with a phone camera or handheld scanner.', built: false, on: false },
-  { id: 'carriers', name: 'Carrier integrations', desc: 'Book freight, print labels and pull live tracking from carriers.', built: false, on: false },
-  { id: 'portal', name: 'Client portal', desc: 'Each client logs in to see their own stock, orders and invoices.', built: false, on: false },
-  { id: 'invoicing', name: 'Invoicing & Xero sync', desc: 'Storage, pick/pack and freight charges pushed to Xero.', built: false, on: false },
-  { id: 'shopify', name: 'Shopify / marketplace orders', desc: 'Pull web-store orders straight into the dispatch queue.', built: false, on: false },
+  { id: 'carriers', name: 'Live carrier labels & tracking', desc: 'Real label printing and live tracking from the courier (the switches in Settings are a preview).', built: false, on: false },
+  { id: 'invoicing', name: 'Live accounting sync', desc: 'Real invoices pushed to Xero, NetSuite, QuickBooks or MYOB (the switches in Settings are a preview).', built: false, on: false },
+  { id: 'shopify', name: 'Live Shopify & marketplace orders', desc: 'Pull real web-store orders straight into the dispatch queue.', built: false, on: false },
   { id: 'space', name: 'Space & pallet utilisation', desc: 'Track pallet spaces and flex/overflow space per site.', built: false, on: false },
 ];
-export const seed = () => JSON.parse(JSON.stringify({ items: ITEMS, orders: ORDERS, inbound: INBOUND, movements: MOVEMENTS, modules: MODULES, nextOrder: 1007, nextAsn: 504 }));
+import { extras } from './data2';
+export const seed = () => JSON.parse(JSON.stringify({ items: ITEMS, orders: ORDERS, inbound: INBOUND, movements: MOVEMENTS, modules: MODULES, nextOrder: 1007, nextAsn: 504, ...extras() }));
